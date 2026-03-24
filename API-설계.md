@@ -4,6 +4,63 @@ API 엔드포인트 및 규칙에 대한 문서입니다.
 
 API는 Next.js App Router의 Route Handlers를 사용합니다.
 
+## 데이터 흐름
+```mermaid
+sequenceDiagram
+    actor User
+    participant Browser
+    participant TQ as TanStack Query<br/>(useApiQuery /<br/>useApiMutation)
+    participant AC as apiClient<br/>(fetch)
+    participant API as API Route<br/>(withPermissionGuard)
+    participant Prisma
+    participant DB as Database
+
+    User->>Browser: 사용자 액션
+
+    %% ── GET 요청 (조회) ──
+    Browser->>TQ: useApiQuery(queryKey, url, params)
+    TQ->>AC: apiClient(url)
+    AC->>API: GET /api/resource (with session cookie)
+
+    API->>API: auth() 세션 검증 + 권한 확인
+    API->>Prisma: 비즈니스 쿼리 실행
+    Prisma->>DB: SQL 실행
+    DB-->>Prisma: 결과
+    Prisma-->>API: 데이터
+
+    API-->>AC: { success: true, message: "...", data: [...] }
+    AC->>AC: result.data 추출
+    AC-->>TQ: data (배열/객체)
+    TQ-->>Browser: { data, isLoading, error }
+    Browser-->>User: UI 렌더링
+
+    %% ── POST/PUT/DELETE 요청 (변경) ──
+    User->>Browser: 생성/수정/삭제 액션
+    Browser->>TQ: useApiMutation(url, method).mutate(variables)
+    TQ->>AC: apiClient(url, { method, body })
+    AC->>API: POST /api/resource (JSON body)
+
+    API->>API: auth() 세션 검증 + 권한 확인
+    API->>Prisma: create / update / delete
+    Prisma->>DB: INSERT / UPDATE / DELETE
+    DB-->>Prisma: 결과
+    Prisma-->>API: 데이터
+
+    API-->>AC: { success: true, message: "성공", data: {...} }
+    AC-->>TQ: data
+    TQ-->>Browser: 성공 처리
+    Browser-->>User: UI 업데이트
+
+    %% ── 에러 발생 시 ──
+    Note over AC: !res.ok || !result.success<br/>→ throw ApiError(message, status)
+
+    alt 401 Unauthorized
+        Note over Browser: toast.error → signOut()
+    else 기타 에러 (400/403/500)
+        Note over Browser: showError(message)
+    end
+```
+
 ### API 라우트 위치
 
 ```
